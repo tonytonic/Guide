@@ -35,6 +35,8 @@ Changer l'adresse ferait perdre le référencement acquis. On garde l'URL, on ch
 
 ## Les chiffres à suivre dans le guide
 
+> **01/12/2026 — SMIC revalorisé à 12,51 €/h (1 897,35 €/mois)** : blocs « au SMIC » et pages de référence déjà passés à 12,51 € (pour les ~375 autres pages : workflow « Passage à la nouvelle année » à lancer avec ancienne = nouvelle = 2026, smic `12.31:12.51`, date_smic `1er décembre 2026`). En janvier, lancer le passage avec `smic: 12.51:<nouveau>` (et pas 12.31). Mayotte : 9,71 €/h. Minimum garanti : 4,39 €.
+
 - **SMIC** : « 12,31 » présent dans 410 pages, dont 368 blocs « Semaine type au SMIC 2026 » ; « 1 867,02 » dans 18 pages.
 - Les autres valeurs (PASS, plafonds, forfaits…) sont listées page par page en catégorie B ci-dessous.
 

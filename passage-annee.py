@@ -31,6 +31,14 @@ CE QUI N'EST PAS FAIT (listé dans le rapport, à relire à la main)
 USAGE
     python3 passage-annee.py --ancienne 2026 --nouvelle 2027 \
         [--smic 12.31:12.62] [--appliquer] [--rapport rapport.md]
+
+SMIC REVALORISÉ EN COURS D'ANNÉE (ex. 1er décembre 2026, 12,31 → 12,51 €)
+    Même année des deux côtés : seuls les blocs « au SMIC » sont recalculés,
+    les repères « à jour » et les titres ne bougent pas.
+    python3 passage-annee.py --ancienne 2026 --nouvelle 2026 --smic 12.31:12.51 \
+        --date-smic "1er décembre 2026"
+    Le texte hors blocs est aussi repris quand « SMIC » précède le taux de près
+    (« au SMIC (12,31 €/h) », « SMIC horaire 12,31 €/h », « 12,31 €/h au 1er juin 2026 »).
 """
 import argparse
 import datetime
@@ -183,12 +191,32 @@ def bloc_smic(bloc, ancienne, nouvelle, t_anc, t_nouv):
     return out, "ok"
 
 
+def textes_smic(page, t_anc, t_nouv, date_smic=None):
+    """Hors blocs : « au SMIC (12,31 €/h) », « SMIC horaire 12,31 €/h », « SMIC = 12,31 €/h »…
+    Seulement quand « SMIC » précède le taux de près (moins de 40 caractères)."""
+    a, n = t_anc.replace(".", ","), t_nouv.replace(".", ",")
+    c = [0]
+    if date_smic:
+        def fd(m):
+            c[0] += 1
+            return n + m.group(1) + "€/h au " + date_smic
+        page = re.sub(re.escape(a) + "(" + ESP + "?)€/h au 1(?:er|ᵉʳ) juin 2026", fd, page)
+
+    def f(m):
+        c[0] += 1
+        return m.group(1) + n + m.group(2)
+    page = re.sub(r"(SMIC[^<>{}]{0,40}?(?:<[^>]{0,60}>[^<>{}]{0,20}?){0,2})" + re.escape(a)
+                  + "(" + ESP + r"?€(?:/h|/heure)?|\s*€?\s*brut| ×)", f, page)
+    return page, c[0]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--racine", default=".")
     ap.add_argument("--ancienne", required=True)
     ap.add_argument("--nouvelle", required=True)
     ap.add_argument("--smic", help="ancien:nouveau taux horaire brut, ex. 12.31:12.62")
+    ap.add_argument("--date-smic", help="date d'effet du nouveau SMIC, ex. « 1er décembre 2026 » : remplace « 12,31 €/h au 1er juin 2026 »")
     ap.add_argument("--appliquer", action="store_true")
     ap.add_argument("--rapport", default="rapport-passage.md")
     args = ap.parse_args()
@@ -210,7 +238,12 @@ def main():
             exclues.append(rel)
             continue
         page = open(chemin, encoding="utf-8").read()
-        nouvelle_page, n = zones_a(page, args.ancienne, args.nouvelle, auj)
+        if args.ancienne != args.nouvelle:
+            nouvelle_page, n = zones_a(page, args.ancienne, args.nouvelle, auj)
+        else:
+            # SMIC revalorisé en cours d'année (ex. 01/12/2026) : même année des
+            # deux côtés → on ne touche qu'aux blocs « au SMIC ».
+            nouvelle_page, n = page, 0
         if t_anc:
             def f(m):
                 nonlocal blocs_ok
@@ -221,6 +254,7 @@ def main():
                     blocs_a_revoir.append((rel, etat))
                 return b
             nouvelle_page = re.sub(r'<div class="ex">.*?</div>\s*(?=</section>)', f, nouvelle_page, flags=re.S)
+            nouvelle_page, _ = textes_smic(nouvelle_page, t_anc, t_nouv, args.date_smic)
         if n:
             tot_a += n
             pages_a += 1
