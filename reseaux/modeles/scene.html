@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><style>
+@font-face{font-family:C;src:url(../fonts/cormorant-garamond-latin-600-italic.woff2);font-style:italic}
+@font-face{font-family:C;src:url(../fonts/cormorant-garamond-latin-700-normal.woff2);font-weight:700}
+@font-face{font-family:O;src:url(../fonts/outfit-latin-500-normal.woff2);font-weight:500}
+@font-face{font-family:O;src:url(../fonts/outfit-latin-600-normal.woff2);font-weight:600}
+html,body{margin:0}
+#c{position:relative;overflow:hidden;width:1080px;height:1920px;font-family:O;color:#F7F3ED;
+  background:radial-gradient(circle at 15% 10%,#2b8796 0,transparent 50%),radial-gradient(circle at 90% 95%,#C4A35A55 0,transparent 45%),linear-gradient(165deg,#0E2F37,#16505B 55%,#0E2F37)}
+.pad{position:absolute;inset:0;padding:110px 84px 120px;display:flex;flex-direction:column}
+.k{display:inline-block;align-self:flex-start;flex:none;background:#C4A35A;color:#1A1714;border-radius:999px;padding:12px 30px;font-weight:600;letter-spacing:.08em;font-size:34px}
+h1{font-family:C;font-weight:700;font-size:104px;line-height:1.02;margin:34px 0 0}
+h1 em{font-style:italic;font-weight:600;color:#F0E3C0}
+.q{font-family:C;font-weight:700;font-size:var(--qs,92px);line-height:1.08;margin-top:40px}
+.sub{font-size:44px;line-height:1.35;opacity:.92;margin-top:28px}
+.grow{flex:1;min-height:0}
+.card{background:#F7F3ED;color:#1A1714;border-radius:34px;padding:46px 50px;font-size:var(--as,50px);line-height:1.38;box-shadow:0 26px 60px rgba(0,0,0,.35)}
+.card b{color:#16505B}
+.big{font-family:C;font-weight:700;font-size:200px;line-height:1;margin:10px 0 0}
+.ok{color:#8FE3B0}.no{color:#FFB4A8}
+.rows{display:flex;flex-direction:column;gap:18px;margin-top:40px}
+.r{display:flex;justify-content:space-between;align-items:center;background:#F7F3ED;color:#1A1714;border-radius:26px;padding:28px 36px;font-size:44px}
+.r b{font-family:C;font-weight:700;font-size:54px;color:#16505B}
+.r.tot{background:#C4A35A}.r.tot b{color:#1A1714}
+.note{font-size:34px;line-height:1.4;opacity:.85;margin-top:30px}
+.phone{margin:40px auto 0;width:620px;border-radius:50px;border:14px solid #0a1d22;overflow:hidden;box-shadow:0 34px 80px rgba(0,0,0,.5);background:#fff;flex:1;min-height:0}
+.phone img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.url{align-self:center;display:inline-flex;align-items:center;gap:18px;background:#F7F3ED;color:#16505B;border-radius:24px;padding:22px 36px;font-weight:600;font-size:48px;box-shadow:0 14px 40px rgba(0,0,0,.3);margin-top:34px}
+.url img{width:62px;height:62px;border-radius:16px}
+.bio{align-self:center;font-size:36px;font-weight:600;margin-top:16px;letter-spacing:.04em;color:#F0E3C0}
+.logo{width:230px;height:230px;border-radius:52px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.center{align-items:center;text-align:center;justify-content:center}
+.dis{font-size:30px;opacity:.75;line-height:1.4;margin-top:26px}
+</style></head><body><div id="c"></div><script>
+const S = JSON.parse(decodeURIComponent(location.hash.slice(1))), c = document.getElementById('c');
+const esc = x => String(x == null ? '' : x).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+const URL_ = `<span class="url"><img src="../fonts/logo.png">simulateurheuressupfrance.fr</span><span class="bio">🔗 LIEN EN BIO</span>`;
+const fit = (t, big, small, n) => t.length > n ? small : big;   // taille de la question selon sa longueur
+let b = '';
+if(S.kind === 'q') b = `<div class="grow"></div><span class="k">${esc(S.k)}</span><div class="q" style="--qs:${fit(S.q, 96, 76, 90)}px">${esc(S.q)}</div>${S.sub ? `<div class="sub">${esc(S.sub)}</div>` : ''}<div class="grow"></div>${URL_}`;
+else if(S.kind === 'a') b = `<div class="grow"></div><span class="k">${esc(S.k)}</span>${S.big ? `<div class="big ${S.cls || ''}">${esc(S.big)}</div>` : ''}<div style="height:44px"></div><div class="card" style="--as:${fit(S.a, 52, 44, 210)}px">${esc(S.a)}</div>${S.src ? `<div class="note">📖 ${esc(S.src)}</div>` : ''}<div class="grow"></div>${URL_}`;
+else if(S.kind === 'calc') b = `<div class="grow"></div><span class="k">${esc(S.k)}</span><h1>${S.h1}</h1><div class="rows">${S.rows.map(r => `<div class="r${r.tot ? ' tot' : ''}"><span>${esc(r.l)}</span><b>${esc(r.v)}</b></div>`).join('')}</div>${S.note ? `<div class="note">${esc(S.note)}</div>` : ''}<div class="grow"></div>${URL_}`;
+else if(S.kind === 'phone') b = `<span class="k">${esc(S.k)}</span><h1 style="font-size:88px">${esc(S.t)}</h1><div class="sub" style="font-size:40px">${esc(S.sub)}</div><div class="phone"><img src="../app/${esc(S.img)}"></div>${URL_}`;
+else if(S.kind === 'outro') b = `<div class="grow"></div><div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:20px"><img class="logo" src="../fonts/logo.png"><h1 style="margin:10px 0 0">Heures sup <em>France</em></h1><div class="sub" style="margin-top:6px">Le guide du droit du travail et l’appli gratuite pour suivre vos heures supplémentaires.</div>${URL_}<div class="sub" style="font-size:38px;margin-top:22px">📱 Android · iPhone · 💻 ordinateur</div><div class="dis">Information générale et indicative : votre convention collective ou votre contrat peuvent prévoir d’autres règles.</div></div><div class="grow"></div>`;
+c.innerHTML = `<div class="pad">${b}</div>`;
+Promise.all([...document.images].map(i => i.decode().catch(() => {}))).then(() => document.fonts.ready).then(() => document.title = 'ok');
+</script></body></html>
