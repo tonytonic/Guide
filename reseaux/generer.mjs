@@ -86,6 +86,7 @@ async function vAppli(i, b){ const A = [pick(APP, i), pick(APP, i + 3)];
 // ── semaine : 1 vidéo par jour, sur Instagram, Facebook et YouTube ──
 const CYCLE = ['saviez', 'quiz', 'calcul', 'appli', 'saviez', 'quiz', 'appli'];
 const H = { instagram: '12:30', facebook: '12:35', youtube: '17:30' };
+const RESEAUX = ['instagram', 'facebook'];   // ajouter 'youtube' ici quand la chaîne sera connectée dans Buffer
 const TAGS = '#heuressupplementaires #droitdutravail #codedutravail #salarie #paie';
 const POSTS = [];
 for(let j = 0; j < NJ; j++){
@@ -94,8 +95,8 @@ for(let j = 0; j < NJ; j++){
   const r = t === 'saviez' ? await vSaviez(pick(SAVIEZ, g * 7 + 3), b) : t === 'quiz' ? await vQuiz(pick(QUIZ, g * 5 + 1), b) : t === 'calcul' ? await vCalcul(g, b) : await vAppli(g, b);
   const legende = `${r.hook}\n${r.corps}\n\nTout le détail sur ${SITE} (lien en bio). Appli gratuite pour suivre vos heures sup, sur Android, iPhone et ordinateur.\nInformation générale et indicative : votre convention collective peut prévoir autrement.\n\n${TAGS}`;
   const descYT = `${r.hook}\n${r.corps}\n\nTout le détail : ${r.lien}\nAppli gratuite (Android, iPhone, ordinateur) : https://${SITE}\nInformation générale et indicative : votre convention collective peut prévoir autrement.\n\n#shorts ${TAGS}`;
-  for(const net of ['instagram', 'facebook', 'youtube'])
-    POSTS.push({ date: day, heure: H[net], reseau: net, type: 'video', format: t, fichiers: [path.relative(OUT, r.f)], lien: r.lien, titre: r.titre.slice(0, 100), legende: net === 'youtube' ? descYT : legende });
+  for(const net of ['instagram', 'facebook', 'youtube'])   // YouTube reste dans textes.txt même s'il n'est pas publié
+    POSTS.push({ date: day, heure: H[net], reseau: net, aPublier: RESEAUX.includes(net), type: 'video', format: t, fichiers: [path.relative(OUT, r.f)], lien: r.lien, titre: r.titre.slice(0, 100), legende: net === 'youtube' ? descYT : legende });
   console.log('✓', day, t);
 }
 await br.close();

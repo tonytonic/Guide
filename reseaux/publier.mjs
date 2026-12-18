@@ -61,7 +61,7 @@ if(ONLY_CHANNELS) process.exit(0);
 
 // ── publications du jour ──
 if(!DIR) throw new Error('Dossier de la semaine manquant.');
-const PUB = JSON.parse(fs.readFileSync(path.join(DIR, 'publications.json'), 'utf8')).publications.filter(p => p.date === JOUR);
+const PUB = JSON.parse(fs.readFileSync(path.join(DIR, 'publications.json'), 'utf8')).publications.filter(p => p.date === JOUR && p.aPublier !== false);
 if(!PUB.length){ console.log(`Rien à programmer pour le ${JOUR}.`); process.exit(0); }
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const board = name => (BOARDS.find(b => norm(b.name) === norm(name)) || BOARDS.find(b => norm(b.name).includes(norm(name).split(' ')[0])) || BOARDS[0]);
@@ -69,7 +69,7 @@ const SUCCESS = `... on PostActionSuccess { post { id dueAt } } ... on MutationE
 let ok = 0, ko = 0;
 for(const p of PUB){
   const c = CH[p.reseau]; const tag = `${p.date} ${p.heure} ${p.reseau} ${p.type}`;
-  if(!c){ console.log(`✗ ${tag} : canal ${p.reseau} non connecté dans Buffer`); ko++; continue; }
+  if(!c){ console.log(`– ${tag} : canal ${p.reseau} non connecté dans Buffer, ignoré`); continue; }
   const due = parisToUTC(p.date, p.heure);
   if(!DRAFT && Date.parse(due) < Date.now() + 10 * 60e3){ console.log(`– ${tag} : heure déjà passée, ignorée`); continue; }
   try {
