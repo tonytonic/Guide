@@ -50,6 +50,6 @@ jobs:
           for d in 20*/; do d=${d%/}; (cd "$d" && zip -q -r "../$d.zip" .); done
           zip -q -r "semaine-complete-$L.zip" 20*/ textes.txt publications.json   # un seul fichier : toute la semaine + les textes
           gh release delete "reseaux-$L" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "reseaux-$L" "semaine-complete-$L.zip" 20*.zip textes.txt publications.json --title "Vidéos Heures sup France · semaine du $L" --notes "1 vidéo par jour pour Instagram, Facebook et YouTube Shorts. Tout est dans semaine-complete-$L.zip (vidéos + textes.txt). Programmées chaque soir dans Buffer par le workflow « Programmer dans Buffer »." --latest=false
+          gh release create "reseaux-$L" "semaine-complete-$L.zip" 20*.zip textes.txt publications.json --title "Vidéos Heures sup France · semaine du $L" --notes "1 vidéo par jour pour Instagram et Facebook (YouTube en option). Tout est dans semaine-complete-$L.zip (vidéos + textes.txt). Programmées chaque soir dans Buffer par le workflow « Programmer dans Buffer »." --latest=false
           # on ne garde que les 4 dernières semaines
           gh release list --limit 100 --json tagName --jq '.[].tagName' | grep '^reseaux-' | sort -r | tail -n +5 | while read t; do gh release delete "$t" --yes --cleanup-tag; done
