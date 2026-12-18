@@ -1,0 +1,8 @@
+[
+ {"id":"bienvenue","img":"01-bienvenue.jpg","titre":"Vos données restent chez vous","benefice":"Aucun compte, aucune donnée transmise : tout reste sur votre appareil."},
+ {"id":"compteur","img":"02-compteur-annuel.jpg","titre":"Le compteur annuel d’heures sup","benefice":"Vous saisissez vos heures, le compteur suit l’exercice période par période."},
+ {"id":"calendrier","img":"03-calendrier-annuel.jpg","titre":"Un calendrier par période de paie","benefice":"Chaque jour se remplit en un geste, la période de paie est affichée en clair."},
+ {"id":"details","img":"04-details-calculs.jpg","titre":"Le détail de chaque calcul","benefice":"Solde brut, récupération, solde net et clôture annuelle, ligne par ligne."},
+ {"id":"mensuel","img":"05-calendrier-mensuel.jpg","titre":"Heures mensualisées","benefice":"Basé sur la logique réelle de la paie mensuelle : clôture et report automatiques."},
+ {"id":"recap","img":"06-recapitulatif.jpg","titre":"25 % et 50 % séparés","benefice":"Le récapitulatif distingue les heures à 25 % et à 50 %, et ce qui est reporté."}
+]
