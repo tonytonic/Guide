@@ -73,7 +73,7 @@ for(const p of PUB){
   const due = parisToUTC(p.date, p.heure);
   if(!DRAFT && Date.parse(due) < Date.now() + 10 * 60e3){ console.log(`– ${tag} : heure déjà passée, ignorée`); continue; }
   try {
-    const files = p.fichiers.map(f => path.join(DIR, f)), isVid = p.type === 'video';
+    const files = p.fichiers.map(f => path.join(DIR, f)), isVid = p.type === 'video' || /\.mp4$/.test(p.fichiers[0] || '');
     const ids = []; for(const f of files) ids.push(await upload(f, org.id));
     const assets = ids.map(id => isVid ? { video: { id } } : { image: { id } });
     const input = { channelId: c.id, schedulingType: 'automatic', mode: DRAFT ? 'addToQueue' : 'customScheduled', assets };
@@ -81,6 +81,10 @@ for(const p of PUB){
     if(p.reseau === 'pinterest'){
       const b = board(p.tableau); if(!b) throw new Error('aucun tableau Pinterest');
       input.text = p.description; input.metadata = { pinterest: { boardServiceId: b.serviceId, title: p.titre.slice(0, 100), url: p.lien } };
+    } else if(p.reseau === 'instagram' && p.type === 'story'){
+      // story avec sticker lien : Buffer envoie une notification, on termine dans l'appli Instagram (le lien est copié avec le texte)
+      input.schedulingType = 'notification'; input.text = p.lien;
+      input.metadata = { instagram: { type: 'story', shouldShareToFeed: false, stickerFields: { other: 'Sticker « Lien » : ' + p.lien } } };
     } else if(p.reseau === 'instagram'){
       input.text = p.legende; input.metadata = { instagram: { type: isVid ? 'reel' : (ids.length > 1 ? 'carousel' : 'post'), shouldShareToFeed: true } };
     } else if(p.reseau === 'facebook'){
