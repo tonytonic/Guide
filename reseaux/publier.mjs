@@ -84,7 +84,7 @@ for(const p of PUB){
     } else if(p.reseau === 'instagram' && p.type === 'story'){
       // story avec sticker lien : Buffer envoie une notification, on termine dans l'appli Instagram (le lien est copié avec le texte)
       input.schedulingType = 'notification'; input.text = p.lien;
-      input.metadata = { instagram: { type: 'story', shouldShareToFeed: false, stickerFields: { other: 'Sticker « Lien » : ' + p.lien } } };
+      input.metadata = { instagram: { type: 'story', shouldShareToFeed: false, stickerFields: { other: (p.sticker ? p.sticker + ' · ' : '') + 'Sticker « Lien » : ' + p.lien } } };
     } else if(p.reseau === 'instagram'){
       input.text = p.legende; input.metadata = { instagram: { type: isVid ? 'reel' : (ids.length > 1 ? 'carousel' : 'post'), shouldShareToFeed: true } };
     } else if(p.reseau === 'facebook'){

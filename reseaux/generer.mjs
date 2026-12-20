@@ -1,181 +1,160 @@
-// Vezoria — générateur des publications de la semaine (Pinterest, Instagram, TikTok).
-// Usage : node reseaux/generer.mjs [AAAA-MM-JJ du lundi] [--jours 7] [--sans-video]
-// Lit les données de vezoria.fr (destinations.json, pages destinations, carnets, photos) et les captures de l’appli (reseaux/app),
-// fabrique les images et vidéos dans reseaux/sortie/<lundi>/ et le planning publications.json (légendes, liens, heures).
-// Règles : vezoria.fr sur chaque visuel et dans chaque légende ; pas de musique ; pas de visage, d’hôtel ni de transport ; jamais Booking.
+// Heures sup France — générateur des vidéos de la semaine (Instagram, Facebook, YouTube Shorts).
+// Usage : node reseaux/generer.mjs [AAAA-MM-JJ] [--jours 7]
+// 1 vidéo verticale par jour (10 formats qui tournent sur 2 semaines, 6 ambiances de couleur, transitions variées). Contenus tirés des FAQ des pages du guide (déjà vérifiées),
+// d'exemples de calcul fictifs aux taux légaux, et des captures de l'appli. Sorties : reseaux/sortie/<lundi>/ + publications.json.
+// Règles : simulateurheuressupfrance.fr + « Lien en bio » + dispo Android/iPhone/ordinateur sur chaque vidéo ; ton neutre et indicatif ; pas de musique.
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url); const { chromium } = require('playwright');
 const HERE = path.dirname(fileURLToPath(import.meta.url)), REPO = path.resolve(HERE, '..');
 const args = process.argv.slice(2), opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
-const NOVID = args.includes('--sans-video'), NJ = +(opt('--jours') || 7);
-const nextMonday = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7 || 7)); return d.toISOString().slice(0, 10); };
+const NJ = +(opt('--jours') || 7);
 const toMonday = iso => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
-const LUNDI = toMonday((args.find(a => /^\d{4}-\d{2}-\d{2}$/.test(a))) || nextMonday());   // une date en milieu de semaine est ramenée au lundi
+const nextMonday = () => { const d = new Date(); d.setUTCDate(d.getUTCDate() + ((8 - d.getUTCDay()) % 7 || 7)); return d.toISOString().slice(0, 10); };
+const LUNDI = toMonday(args.find(a => /^\d{4}-\d{2}-\d{2}$/.test(a)) || nextMonday());
 const OUT = path.join(HERE, 'sortie', LUNDI); fs.mkdirSync(OUT, { recursive: true });
-const MO = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
-const MOS = ['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
 const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const strip = s => String(s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').trim();
-const week = Math.floor(Date.parse(LUNDI + 'T00:00:00Z') / (7 * 864e5));   // rotation sans mémoire : chaque semaine décale les listes
+const week = Math.floor(Date.parse(LUNDI + 'T00:00:00Z') / (7 * 864e5));
+const SITE = 'simulateurheuressupfrance.fr', site = u => 'https://' + SITE + '/' + (u || '');
+const pick = (L, i) => L[((i % L.length) + L.length) % L.length];
+const clean = s => String(s || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/&quot;/g, '"').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d)).replace(/\s+/g, ' ').trim();
+const cut = (t, n) => t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…';
+const firstSentences = (t, max) => { const p = t.split(/(?<=[.!?])\s+/); let o = ''; for(const s of p){ if((o + ' ' + s).trim().length > max) break; o = (o + ' ' + s).trim(); } return o || t.slice(0, max).replace(/\s+\S*$/, '') + '…'; };
 
-// ── données ──
-const D = JSON.parse(fs.readFileSync(path.join(REPO, 'destinations.json'), 'utf8'));
-D.forEach(o => { try { const s = fs.readFileSync(path.join(REPO, o.u + '.html'), 'utf8');
-  o.itin = [...s.matchAll(/<li><b>[^<]*<\/b> · ([^<]+?) <small>(\d+) nuits?<\/small><\/li>/g)].map(m => [strip(m[1]), +m[2]]);
-  o.photo = (s.match(/<div class="ourph">.*?<img src="([^"]+)" alt="([^"]*)"/) || []).slice(1); } catch(e){ o.itin = []; } });
-const CARNETS = fs.readdirSync(REPO).filter(f => /^carnet-.+\.html$/.test(f) && f !== 'carnet-de-voyage-partage.html').map(f => { const s = fs.readFileSync(path.join(REPO, f), 'utf8');
-  const t = strip((s.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]);
-  const ph = [...s.matchAll(/<img[^>]*src="(assets\/img\/carnets\/[^"]+)"[^>]*alt="([^"]+)"/g)].map(m => [m[1], strip(m[2])])
-    .filter(([src, alt]) => !/-ps/.test(src) && !/\d{4}$/.test(alt) && !/scène|concert|festival|open air|manson|hôtel|hotel|train|avion|gare|aéroport|bus|ferry/i.test(alt) && fs.existsSync(path.join(REPO, src)));
-  return { u: f.slice(0, -5), t, ph: [...new Map(ph.map(p => [p[0].replace(/-s\.webp$/, '.webp'), p])).values()] }; }).filter(c => c.ph.length >= 4 && c.t);
+// ── FAQ du guide (JSON-LD FAQPage de chaque page) ──
+const FAQ = [];
+for(const f of fs.readdirSync(REPO).filter(f => f.endsWith('.html')).sort()){
+  const s = fs.readFileSync(path.join(REPO, f), 'utf8'), slug = f.slice(0, -5);
+  const title = clean((s.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]).replace(/\s*\b20\d\d\b\s*/g, ' ').replace(/\s+([:,])/g, '$1').trim();
+  for(const m of s.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)){
+    let d; try { d = JSON.parse(m[1]); } catch(e){ continue; }
+    for(const o of (Array.isArray(d) ? d : d['@graph'] || [d])) if(o && o['@type'] === 'FAQPage')
+      for(const q of o.mainEntity || []){ const Q = clean(q.name), A = clean(q.acceptedAnswer && q.acceptedAnswer.text); if(Q && A) FAQ.push({ slug, title, q: Q, a: A }); }
+  }
+}
+// questions intemporelles, autonomes, sans montants ni années (qui vieillissent), pas de questions « je / mon »
+const OKQ = x => x.q.length >= 25 && x.q.length <= 120 && x.q.endsWith('?') && !/ce sujet|ce cas|cette situation|ci-dessus|cette page|\b(je|j’|j'|me|m’|m'|mon|ma|mes|moi)\b/i.test(x.q)
+  && !/\d{4}|€|smic|smig|xpf|cfp/i.test(x.q + ' ' + x.a) && !/^(abattoir|.*-(guadeloupe|guyane|martinique|mayotte|reunion|polynesie|caledonie|wallis|miquelon|barthelemy))/.test(x.slug);
+const SAVIEZ = FAQ.filter(x => OKQ(x) && !/^(oui|non)\b/i.test(x.a) && x.a.length >= 60 && x.a.length <= 300);   // réponse complète affichée, jamais tronquée
+const QUIZ = FAQ.filter(x => OKQ(x) && /^(oui|non)\s*[,.:;!]/i.test(x.a) && x.a.length >= 40 && x.a.length <= 320);
 const APP = JSON.parse(fs.readFileSync(path.join(HERE, 'app', 'fonctions.json'), 'utf8'));
-const pick = (L, i) => L.length ? L[((i % L.length) + L.length) % L.length] : null;
+console.log(`${FAQ.length} questions du guide → ${SAVIEZ.length} « le saviez-vous », ${QUIZ.length} « vrai ou faux »`);
 
 // ── rendu ──
-const br = await chromium.launch(); const page = await br.newPage();
+const br = await chromium.launch(); const page = await br.newPage({ viewport: { width: 1080, height: 1920 } });
 const SCENE = 'file://' + path.join(HERE, 'modeles', 'scene.html');
-async function png(spec, file){ const w = spec.w || 1000, h = spec.h || 1500; await page.setViewportSize({ width: w, height: h });
-  await page.goto('about:blank'); await page.goto(SCENE + '#' + encodeURIComponent(JSON.stringify(spec))); await page.waitForFunction(() => document.title === 'ok', null, { timeout: 20000 });
-  await page.waitForTimeout(80); await page.screenshot({ path: file, type: file.endsWith('.jpg') ? 'jpeg' : 'png', quality: file.endsWith('.jpg') ? 90 : undefined, omitBackground: !!spec.clip }); return file; }
-const rel = src => path.relative(path.join(HERE, 'modeles'), path.join(REPO, src));
-function video(pngs, file){   // chaque scène : léger zoom ; enchaînement en glissé ; 3 s par scène, 3,6 s pour la fin ; sans son
-  const T = 0.35, durs = pngs.map((_, i) => i === pngs.length - 1 ? 3.6 : 3.0), tmp = file + '.parts'; fs.mkdirSync(tmp, { recursive: true });
-  const parts = pngs.map((p, i) => { const o = path.join(tmp, i + '.mp4'), fr = Math.round(durs[i] * 30), d = String(durs[i]);
-    if(p.clip) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', '0.5', '-t', d, '-i', p.clip, '-i', p.png, '-filter_complex', `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[b];[b][1:v]overlay=0:0,format=yuv420p`, '-an', '-t', d, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', o]);
-    else execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-loop', '1', '-t', d, '-i', p.png || p, '-vf', `scale=1188:2112,zoompan=z='1+0.05*on/${fr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=1080x1920:fps=30,setsar=1,format=yuv420p`, '-t', d, '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', o]);
-    return o; });
-  let fc = [], prev = '[0]', acc = durs[0];
-  for(let k = 1; k < parts.length; k++){ const out = k < parts.length - 1 ? `[x${k}]` : '[out]'; fc.push(`${prev}[${k}]xfade=transition=slideleft:duration=${T}:offset=${(acc - T).toFixed(3)}${out}`); prev = out; acc += durs[k] - T; }
+let THEME = 0;
+async function png(spec, file){ spec = { th: THEME, ...spec }; await page.goto('about:blank'); await page.goto(SCENE + '#' + encodeURIComponent(JSON.stringify(spec)));
+  await page.waitForFunction(() => document.title === 'ok', null, { timeout: 20000 }); await page.waitForTimeout(80); await page.screenshot({ path: file }); return file; }
+const TRANS = ['slideleft', 'fade', 'smoothleft', 'slideup', 'circleopen', 'wipeleft', 'smoothup', 'dissolve', 'radial', 'slideright'];
+let SEED = 0;
+function video(sc, file){   // sc = [[png, durée]] ; mouvement de caméra et transition qui changent d'une vidéo à l'autre, sans son
+  const T = 0.4, tr = TRANS[SEED % TRANS.length], tmp = file + '.parts'; fs.mkdirSync(tmp, { recursive: true });
+  const parts = sc.map(([p, d], i) => { const o = path.join(tmp, i + '.mp4'), fr = Math.round(d * 30), mv = i === sc.length - 1 ? 0 : (SEED + i) % 4;
+    const z = mv === 0 ? `1+0.04*on/${fr}` : mv === 1 ? `1.05-0.04*on/${fr}` : '1.05', x = mv === 2 ? `(iw-iw/zoom)*on/${fr}` : 'iw/2-(iw/zoom/2)', y = mv === 3 ? `(ih-ih/zoom)*(1-on/${fr})` : 'ih/2-(ih/zoom/2)';
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '30', '-loop', '1', '-t', String(d), '-i', p, '-vf', `scale=1188:2112,zoompan=z='${z}':x='${x}':y='${y}':d=1:s=1080x1920:fps=30,setsar=1,format=yuv420p`, '-t', String(d), '-r', '30', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', o]); return o; });
+  let fc = [], prev = '[0]', acc = sc[0][1];
+  for(let k = 1; k < parts.length; k++){ const out = k < parts.length - 1 ? `[x${k}]` : '[out]'; fc.push(`${prev}[${k}]xfade=transition=${tr}:duration=${T}:offset=${(acc - T).toFixed(3)}${out}`); prev = out; acc += sc[k][1] - T; }
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...parts.flatMap(p => ['-i', p]), '-filter_complex', fc.join(';'), '-map', '[out]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file]);
-  fs.rmSync(tmp, { recursive: true, force: true }); return file; }
+  fs.rmSync(tmp, { recursive: true, force: true }); sc.forEach(([p]) => fs.rmSync(p)); return file; }
+const readTime = t => Math.min(7, Math.max(3.5, 2 + t.length / 45));   // secondes pour lire une réponse
+const SUBQ = { saviez: ['La réponse en 3 secondes 👇', 'Vous pensez savoir ? 👀', 'Beaucoup de salariés se trompent 👇', 'On vous explique 👇'],
+  quiz: ['Votre réponse ? On vous dit tout juste après ⏳', 'Oui ou non ? Répondez avant la suite 👇', 'Faites le test 🤔', 'Piège ou pas ? 👀'] };
 
-// ── vraies vidéos de ville, libres de droits (Pexels, Pixabay) : clés en secrets GitHub PEXELS_KEY / PIXABAY_KEY ; sans clé → scènes fixes ──
-const PEXELS = process.env.PEXELS_KEY, PIXABAY = process.env.PIXABAY_KEY, STOCK_TEST = process.env.STOCK_TEST;
-const PEOPLE = /\b(wom[ae]n|m[ae]n|girls?|boys?|people|persons?|couples?|crowds?|portraits?|faces?|selfies?|child(ren)?|kids?|famil(y|ies)|tourists?|brides?|models?|dancers?|lady|guy|hotel|plane|airplane|airport|train|bus|ferry)\b/i;
-const STK = path.join(HERE, '.stock'); fs.mkdirSync(STK, { recursive: true });
-const deacc = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-async function stock(queries, n, seed){
-  if(STOCK_TEST) return fs.readdirSync(STOCK_TEST).filter(f => f.endsWith('.mp4')).slice(0, n).map(f => ({ file: path.join(STOCK_TEST, f), credit: 'Pexels / Test' }));
-  if(!PEXELS && !PIXABAY) return [];
-  const out = [], seen = new Set();
-  for(const q of [...new Set(queries.filter(Boolean).map(deacc))]){ if(out.length >= n) break; const C = [];
-    if(PEXELS) try { const j = await (await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&per_page=20`, { headers: { Authorization: PEXELS } })).json();
-      for(const v of j.videos || []){ if(v.duration < 4 || PEOPLE.test(String(v.url).replace(/[-/]/g, ' '))) continue;
-        const fl = (v.video_files || []).filter(x => x.file_type === 'video/mp4' && Math.min(x.width, x.height) >= 1080).sort((a, b) => a.width * a.height - b.width * b.height)[0];
-        if(fl) C.push({ id: 'px' + v.id, url: fl.link, portrait: v.height > v.width, credit: 'Pexels / ' + ((v.user && v.user.name) || '') }); } } catch(e){ console.log('pexels', q, e.message); }
-    if(PIXABAY) try { const j = await (await fetch(`https://pixabay.com/api/videos/?key=${PIXABAY}&q=${encodeURIComponent(q)}&per_page=20&safesearch=true&lang=fr&video_type=film`)).json();
-      for(const h of j.hits || []){ if(h.duration < 4 || PEOPLE.test(h.tags || '')) continue; const v = ['large', 'medium'].map(k => h.videos && h.videos[k]).find(x => x && x.url && Math.min(x.width, x.height) >= 1080);
-        if(v) C.push({ id: 'pb' + h.id, url: v.url, portrait: v.height > v.width || v.width >= 3000, credit: 'Pixabay / ' + (h.user || '') }); } } catch(e){ console.log('pixabay', q, e.message); }
-    C.sort((a, b) => b.portrait - a.portrait);   // le vertical d’abord (moins de recadrage)
-    for(let k = 0; k < C.length && out.length < n; k++){ const c = C[(k + seed) % C.length]; if(seen.has(c.id)) continue; seen.add(c.id);
-      const file = path.join(STK, c.id + '.mp4');
-      try { if(!fs.existsSync(file)){ const r = await fetch(c.url); if(!r.ok) continue; fs.writeFileSync(file, Buffer.from(await r.arrayBuffer())); } out.push({ file, credit: c.credit }); } catch(e){} } }
-  return out; }
-const credits = L => { const m = {}; L.forEach(c => { const [s, a] = c.credit.split(' / '); (m[s] = m[s] || new Set()).add(a); }); return Object.entries(m).map(([s, a]) => s + ' (' + [...a].filter(Boolean).join(', ') + ')').join(', '); };
+// ── chiffres clés du Code du travail (règles stables, sans montant en euros) ──
+const CHIFFRES = [
+  { n: '35 h', t: 'La durée légale du travail par semaine', d: 'Au-delà de 35 heures par semaine, les heures effectuées à la demande de l’employeur sont des heures supplémentaires : elles sont majorées ou compensées en repos.', art: 'Code du travail, art. L3121-27' },
+  { n: '10 h', t: 'Le maximum de travail sur une journée', d: 'La durée quotidienne de travail effectif ne peut pas dépasser 10 heures, sauf dérogation. Un accord collectif peut la porter jusqu’à 12 heures dans certains cas.', art: 'Code du travail, art. L3121-18 et L3121-19' },
+  { n: '48 h', t: 'Le maximum sur une même semaine', d: 'Jamais plus de 48 heures sur une semaine, et pas plus de 44 heures en moyenne sur 12 semaines consécutives (jusqu’à 46 heures possible par accord).', art: 'Code du travail, art. L3121-20 à L3121-23' },
+  { n: '11 h', t: 'Le repos minimum entre deux journées', d: 'Tout salarié a droit à au moins 11 heures consécutives de repos quotidien, sauf dérogations prévues par la loi ou un accord.', art: 'Code du travail, art. L3131-1' },
+  { n: '24 h + 11 h', t: 'Le repos hebdomadaire minimum', d: 'Le repos hebdomadaire est d’au moins 24 heures consécutives, auxquelles s’ajoutent les 11 heures de repos quotidien : 35 heures d’affilée.', art: 'Code du travail, art. L3132-2' },
+  { n: '20 min', t: 'La pause dès 6 heures de travail', d: 'Dès que le temps de travail quotidien atteint 6 heures, le salarié bénéficie d’un temps de pause d’au moins 20 minutes consécutives.', art: 'Code du travail, art. L3121-16' },
+  { n: '+25 %', t: 'La majoration des 8 premières heures sup', d: 'À défaut d’accord, les heures supplémentaires sont majorées de 25 % de la 36ᵉ à la 43ᵉ heure, puis de 50 % à partir de la 44ᵉ.', art: 'Code du travail, art. L3121-36' },
+  { n: '10 %', t: 'Le taux minimum fixé par un accord', d: 'Un accord d’entreprise ou, à défaut, de branche peut prévoir un autre taux de majoration des heures sup, mais jamais moins de 10 %.', art: 'Code du travail, art. L3121-33' },
+  { n: '220 h', t: 'Le contingent annuel par défaut', d: 'À défaut d’accord, le contingent d’heures supplémentaires est de 220 heures par an et par salarié. Au-delà, une contrepartie obligatoire en repos s’ajoute.', art: 'Code du travail, art. D3121-24' },
+  { n: '100 %', t: 'Le repos dû au-delà du contingent', d: 'À défaut d’accord, chaque heure sup au-delà du contingent ouvre droit à une contrepartie en repos de 100 % dans les entreprises de plus de 20 salariés, 50 % jusqu’à 20 salariés.', art: 'Code du travail, art. L3121-38' },
+  { n: '3 ans', t: 'Pour réclamer des heures sup impayées', d: 'L’action en paiement du salaire se prescrit par 3 ans à compter du jour où le salarié a connu, ou aurait dû connaître, les faits lui permettant de l’exercer.', art: 'Code du travail, art. L3245-1' },
+  { n: '21 h – 6 h', t: 'La période de travail de nuit', d: 'À défaut d’accord, tout travail effectué entre 21 heures et 6 heures est du travail de nuit. Un accord peut fixer une autre période, entre 21 h et 7 h.', art: 'Code du travail, art. L3122-2 et L3122-20' }];
+// pages du guide avec au moins 3 « le saviez-vous » : pour les vidéos « 3 questions sur… »
+const BYPAGE = Object.values(SAVIEZ.filter(x => x.a.length <= 230).reduce((m, x) => ((m[x.slug] = m[x.slug] || []).push(x), m), {})).filter(L => L.length >= 3);
+console.log(`${BYPAGE.length} pages pour les vidéos « 3 questions »`);
 
 // ── formats ──
-const TAGS = { p: ['voyage', 'idée voyage', 'organiser un voyage'], ig: '#voyage #voyageentreamis #idéesvoyage #organisationvoyage #vezoria', tt: '#voyage #travel #idéesvoyage #vezoria' };
-const site = u => 'https://vezoria.fr/' + (u || '');
-const POSTS = [];
-const fmtBest = o => { const b = [...new Set(o.b)].sort((x, y) => x - y); if(b.length >= 12) return 'toute l’année';
-  let st = b.findIndex((m, i) => !b.includes(m === 1 ? 12 : m - 1)); if(st < 0) st = 0; const R = [];   // plages de mois consécutifs (déc.→janv. compris)
-  for(let k = 0; k < b.length; k++){ const m = b[(st + k) % b.length], L = R[R.length - 1]; if(L && (L[1] % 12) + 1 === m) L[1] = m; else R.push([m, m]); }
-  const t = R.map(([a, z]) => a === z ? MO[a - 1] : (z === (a % 12) + 1 ? MO[a - 1] + ' et ' + MO[z - 1] : 'de ' + MO[a - 1] + ' à ' + MO[z - 1]));
-  return t.length > 1 ? t.slice(0, -1).join(', ') + ' et ' + t[t.length - 1] : t[0]; };
-async function pinDest(o, m, f){ return png({ kind: 'rows', k: 'OÙ PARTIR EN ' + MO[m - 1].toUpperCase(), h1: esc(o.n) + '<br><em>en ' + MO[m - 1] + '</em>', sub: `Meilleure période : ${fmtBest(o)}`,
-  rows: [{ n: 'Météo', d: 'maximales moyennes', t: o.t[m - 1] + ' °C', e: '' }, { n: 'Budget', d: 'sur place, par jour', t: '≈ ' + o.e + ' €', e: '' }, { n: 'Durée', d: 'idéale', t: o.d[0] + '–' + o.d[1] + ' j', e: '' }].concat(o.itin.slice(0, 2).map(([v, n]) => ({ n: v, d: 'itinéraire type', t: n + ' nuit' + (n > 1 ? 's' : ''), e: '' }))),
-  more: 'Itinéraire complet, formalités, budget : sur vezoria.fr' }, f); }
-async function pinMois(m, f){ const L = D.filter(o => o.b.includes(m)).sort((a, b) => b.t[m - 1] - a.t[m - 1]).slice(0, 5);
-  return png({ kind: 'rows', k: 'VOYAGE', h1: 'Où partir<br>en <em>' + MO[m - 1] + ' ?</em>', sub: `${D.filter(o => o.b.includes(m)).length} destinations dans leur meilleure période`,
-    rows: L.map(o => ({ n: o.n, d: o.d[0] + ' à ' + o.d[1] + ' jours', t: o.t[m - 1] + ' °C', e: '≈ ' + o.e + ' €/j' })), more: 'Toutes les destinations, météo et budgets' }, f); }
-async function pinCarnet(c, p, f){ return png({ kind: 'photo', k: 'NOS CARNETS DE VOYAGE', h1: esc(c.t), hs: 84, src: rel(p[0]), cap: p[1] }, f); }
-async function pinApp(a, f){ return png({ kind: 'phone', k: 'L’APPLI VEZORIA', h1: esc(a.titre), hs: 92, sub: a.benefice, img: a.img, pw: 520 }, f); }
-const esc = x => String(x).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
-const V = { w: 1080, h: 1920, hs: 120 }, C = { w: 1080, h: 1350, hs: 104 };
-async function vidDest(o, m, f, seed){ const b = f.replace(/\.mp4$/, ''), pays = o.n.replace(/\(.*?\)/g, '').split(/&|,|·/)[0].trim();
-  const V1 = o.itin[0] && o.itin[0][0], V2 = o.itin[1] && o.itin[1][0];   // ville + pays d’abord : « Antigua » seul donne Antigua-et-Barbuda
-  const cl = await stock([V1 && V1 + ' ' + pays, pays, V2 && V2 + ' ' + pays], 2, seed), c0 = cl[0], c1 = cl[1] || cl[0];
-  const S = [{ png: await png({ ...V, clip: !!c0, kind: 'chips', k: 'OÙ PARTIR EN ' + MO[m - 1].toUpperCase(), h1: esc(o.n) + '<br><em>en ' + MO[m - 1] + '</em>', sub: 'Tout pour préparer ce voyage', chips: [o.t[m - 1] + ' °C', '≈ ' + o.e + ' €/jour', o.d[0] + '–' + o.d[1] + ' jours', 'meilleure période'] }, b + '-1.png'), clip: c0 && c0.file },
-    await png({ ...V, kind: 'bars', k: 'QUAND PARTIR ?', h1: 'La météo<br><em>mois par mois</em>', t: o.t, best: o.b, note: 'En couleur : la meilleure période' }, b + '-2.png')];
-  if(o.itin.length) S.push({ png: await png({ ...V, clip: !!c1, kind: 'itin', k: 'COMBIEN DE JOURS ?', h1: 'L’itinéraire<br><em>type</em>', itin: o.itin.slice(0, 6), note: o.d[0] + ' à ' + o.d[1] + ' jours pour en profiter' }, b + '-3.png'), clip: c1 && c1.file });
-  S.push(await png({ ...V, kind: 'phone', k: 'ET ENSUITE ?', h1: 'Prépare-le<br><em>à plusieurs</em>', img: 'prog.jpg', pw: 640 }, b + '-4.png'), await png({ ...V, kind: 'outro' }, b + '-5.png'));
-  video(S, f); S.forEach(p => fs.rmSync(p.png || p)); return { f, credits: cl.length ? credits(cl) : '' }; }
-async function vidApp(A, f){ const b = f.replace(/\.mp4$/, ''), S = [];
-  for(const [i, a] of A.entries()) S.push(await png({ ...V, kind: 'phone', k: 'L’APPLI VEZORIA', h1: esc(a.titre), hs: 96, sub: a.benefice, img: a.img, pw: 600 }, `${b}-${i}.png`));
-  S.push(await png({ ...V, kind: 'outro' }, b + '-z.png')); video(S, f); S.forEach(p => fs.rmSync(p)); return f; }
-async function carMois(m, b){ const L = D.filter(o => o.b.includes(m)).sort((a, x) => x.t[m - 1] - a.t[m - 1]).slice(0, 5), F = [];
-  F.push(await png({ ...C, kind: 'rows', k: 'VOYAGE', hs: 92, rb: 34, h1: 'Où partir<br>en <em>' + MO[m - 1] + ' ?</em>', sub: '5 idées dans leur meilleure période', rows: L.map(o => ({ n: o.n, d: o.d[0] + ' à ' + o.d[1] + ' jours', t: o.t[m - 1] + ' °C', e: '' })), more: 'Glisse pour le détail 👉' }, b + '-0.jpg'));
-  for(const [i, o] of L.entries()) F.push(await png({ ...C, kind: 'stat', k: (i + 1) + ' / 5', h1: esc(o.n), stats: [[o.t[m - 1] + ' °C', 'en ' + MO[m - 1]], ['≈ ' + o.e + ' €', 'par jour sur place'], [o.d[0] + '–' + o.d[1] + ' j', 'pour en profiter']] }, `${b}-${i + 1}.jpg`));
-  F.push(await png({ ...C, kind: 'outro', sub: 'Les 175 destinations, et l’appli pour préparer le voyage à plusieurs.' }, b + '-9.jpg')); return F; }
-async function carCarnet(c, b){ const F = [], P = c.ph.slice(0, 4);
-  F.push(await png({ ...C, kind: 'photo', k: 'NOS CARNETS DE VOYAGE', h1: esc(c.t), hs: 78, src: rel(P[0][0]), cap: P[0][1] }, b + '-0.jpg'));
-  for(const [i, p] of P.slice(1).entries()) F.push(await png({ ...C, kind: 'photo', k: (i + 2) + ' / ' + P.length, h1: '', src: rel(p[0]), cap: p[1] }, `${b}-${i + 1}.jpg`));
-  F.push(await png({ ...C, kind: 'outro', sub: 'Tout le carnet, nos adresses et nos conseils sur vezoria.fr' }, b + '-9.jpg')); return F; }
+const eur = n => n.toFixed(2).replace('.', ',') + ' €', hh = n => String(Math.round(n * 100) / 100).replace('.', ',') + ' h';
+async function vSaviez(x, b, i){ const a = firstSentences(x.a, 300);
+  return { f: video([[await png({ kind: 'q', k: 'LE SAVIEZ-VOUS ?', q: x.q, sub: pick(SUBQ.saviez, i) }, b + '-1.png'), 3.4],
+    [await png({ kind: 'a', k: 'LA RÉPONSE', a, src: 'Tout le détail : ' + x.title }, b + '-2.png'), readTime(a)],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: cut('Le saviez-vous ? ' + x.q, 95), hook: x.q, corps: a, lien: site(x.slug) }; }
+async function vQuiz(x, b, i){ const oui = /^oui/i.test(x.a), a0 = firstSentences(x.a.replace(/^(oui|non)\s*[,.:;!]\s*/i, ''), 280), a = a0.charAt(0).toUpperCase() + a0.slice(1);
+  return { f: video([[await png({ kind: 'q', k: 'OUI OU NON ?', q: x.q, sub: pick(SUBQ.quiz, i) }, b + '-1.png'), 3.6],
+    [await png({ kind: 'a', k: 'RÉPONSE', big: oui ? 'Oui ✓' : 'Non ✗', cls: oui ? 'ok' : 'no', a, src: 'Tout le détail : ' + x.title }, b + '-2.png'), readTime(a) + 0.5],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: cut('Oui ou non ? ' + x.q, 95), hook: x.q, corps: (oui ? 'Réponse : oui. ' : 'Réponse : non. ') + a, lien: site(x.slug) }; }
+const NOTE = 'Taux légaux par défaut : +25 % de la 36ᵉ à la 43ᵉ heure, +50 % au-delà (Code du travail, art. L3121-36). Un accord collectif peut prévoir un autre taux, au moins 10 %.';
+const paye = (h, taux, r1 = 1.25, r2 = 1.5) => { const hs = h - 35, h25 = Math.min(hs, 8), h50 = Math.max(hs - 8, 0); return { hs, h25, h50, m25: h25 * taux * r1, m50: h50 * taux * r2 }; };
+async function vCalcul(i, b){ const taux = pick([13, 13.5, 14, 15, 16.5, 18, 20], i), h = pick([37, 39, 40, 42, 43, 45, 47], i * 3 + 1), { hs, h25, h50, m25, m50 } = paye(h, taux);
+  const rows = [{ l: '35 h normales', v: eur(35 * taux) }, { l: `${hh(h25)} à +25 % (${eur(taux * 1.25)}/h)`, v: eur(m25) }];
+  if(h50) rows.push({ l: `${hh(h50)} à +50 % (${eur(taux * 1.5)}/h)`, v: eur(m50) });
+  rows.push({ l: `Vos ${hs} h sup rapportent`, v: eur(m25 + m50), tot: true });
+  const q = `${h} h dans la semaine à ${eur(taux)} brut de l’heure : combien pour vos heures sup ?`;
+  return { f: video([[await png({ kind: 'q', k: 'EXEMPLE DE CALCUL', q, sub: 'Exemple fictif, en brut, sans accord collectif particulier.' }, b + '-1.png'), 3.6],
+    [await png({ kind: 'calc', k: 'LE CALCUL', h1: `${h} h à <em>${eur(taux)}</em>`, rows, note: NOTE }, b + '-2.png'), 7],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: `Heures sup : ${h} h à ${eur(taux)}/h, combien ? Exemple de calcul`, hook: q,
+    corps: `${h25} h à +25 %${h50 ? ` et ${h50} h à +50 %` : ''} : ${eur(m25 + m50)} brut pour les heures sup (exemple fictif, taux légaux par défaut ; un accord collectif peut prévoir un autre taux, au moins 10 %).`, lien: site('heures-supplementaires-guide') }; }
+async function vMois(i, b){ const taux = pick([12.5, 14, 15.5, 17, 19], i), h = pick([37, 38, 39, 40, 42], i * 2 + 1), hs = h - 35, hm = hs * 52 / 12, m = hm * taux * 1.25;
+  const q = `${h} h par semaine toute l’année : combien d’heures sup sur la fiche de paie chaque mois ?`;
+  const rows = [{ l: 'Heures sup par semaine', v: hh(hs) }, { l: '× 52 semaines ÷ 12 mois', v: hh(hm) }, { l: `À +25 % (${eur(taux * 1.25)}/h)`, v: eur(m), tot: true }];
+  return { f: video([[await png({ kind: 'q', k: 'HEURES SUP MENSUALISÉES', q, sub: 'Le calcul que l’on retrouve sur beaucoup de fiches de paie 👇' }, b + '-1.png'), 3.8],
+    [await png({ kind: 'calc', k: 'LE CALCUL', h1: `${h} h à <em>${eur(taux)}</em>`, rows, note: 'Heures sup régulières : (heures sup par semaine × 52) ÷ 12. Exemple fictif, en brut, au taux légal de +25 % (de la 36ᵉ à la 43ᵉ heure, art. L3121-36), sans accord collectif particulier.' }, b + '-2.png'), 7.5],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: `${h} h par semaine : combien d’heures sup par mois ? Le calcul`, hook: q,
+    corps: `${hs} h sup par semaine × 52 ÷ 12 = ${hh(hm)} par mois, soit ${eur(m)} brut au taux de +25 % (exemple fictif, taux légal par défaut).`, lien: site('heures-supplementaires-guide') }; }
+async function vAccord(i, b){ const taux = pick([14, 15, 16, 18], i), h = pick([39, 40, 42, 45], i + 2), L = paye(h, taux), A = paye(h, taux, 1.1, 1.1), tl = L.m25 + L.m50, ta = A.m25 + A.m50;
+  const q = `Mêmes ${h} h, même salaire… mais pas la même majoration ? Avec ou sans accord collectif`;
+  const rows = [{ l: `Sans accord : ${L.h25} h à +25 %${L.h50 ? ` et ${L.h50} h à +50 %` : ''}`, v: eur(tl) }, { l: `Avec un accord à +10 %`, v: eur(ta) }, { l: 'Écart pour la semaine', v: eur(tl - ta), tot: true }];
+  return { f: video([[await png({ kind: 'q', k: 'ACCORD OU PAS ?', q, sub: 'Exemple fictif, en brut 👇' }, b + '-1.png'), 3.8],
+    [await png({ kind: 'calc', k: `${hh(L.hs)} SUP À ${eur(taux)}/H`, h1: 'Avec ou sans <em>accord</em>', rows, note: 'Un accord d’entreprise ou, à défaut, de branche peut fixer un taux de majoration différent, au moins 10 % (art. L3121-33). Sans accord : +25 % puis +50 % (art. L3121-36). Vérifiez votre convention collective.' }, b + '-2.png'), 7.5],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: `Heures sup : accord à 10 % ou taux légal ? Exemple sur ${h} h`, hook: q,
+    corps: `Pour ${L.hs} h sup à ${eur(taux)} brut de l’heure : ${eur(tl)} au taux légal, ${eur(ta)} avec un accord à +10 % (exemple fictif). Un accord peut fixer un taux d’au moins 10 %.`, lien: site('heures-supplementaires-guide') }; }
+async function vChiffre(i, b){ const x = pick(CHIFFRES, i);
+  return { f: video([[await png({ kind: 'num', k: 'LE CHIFFRE À CONNAÎTRE', n: x.n, t: x.t, sub: 'Vous le saviez ? 👇' }, b + '-1.png'), 3.4],
+    [await png({ kind: 'a', k: 'CE QUE DIT LA LOI', a: x.d, art: x.art }, b + '-2.png'), readTime(x.d)],
+    [await png({ kind: 'outro' }, b + '-3.png'), 3.6]], b + '.mp4'),
+    titre: cut(`${x.n} : ${x.t.charAt(0).toLowerCase() + x.t.slice(1)}`, 95), hook: `${x.n} : ${x.t.charAt(0).toLowerCase() + x.t.slice(1)}.`, corps: `${x.d} (${x.art})`, lien: site('') }; }
+async function vTrio(i, b){ const L = pick(BYPAGE, i), Q = [0, 1, 2].map(k => L[(i + k) % L.length]), sc = [];
+  sc.push([await png({ kind: 'q', k: Q.length + ' QUESTIONS SUR…', q: L[0].title, sub: 'Les réponses en 20 secondes 👇' }, b + '-0.png'), 3.2]);
+  for(const [k, x] of Q.entries()){ const a = firstSentences(x.a, 230); sc.push([await png({ kind: 'qa', k: `QUESTION ${k + 1} / ${Q.length}`, q: x.q, a }, `${b}-${k + 1}.png`), readTime(a) + 1.4]); }
+  sc.push([await png({ kind: 'outro' }, b + '-z.png'), 3.6]);
+  return { f: video(sc, b + '.mp4'), titre: cut(`${Q.length} questions sur : ${L[0].title}`, 95), hook: `${Q.length} questions sur : ${L[0].title}`, corps: Q.map(x => `• ${x.q}\n${firstSentences(x.a, 230)}`).join('\n'), lien: site(L[0].slug) }; }
+async function vAppli(i, b){ const A = [pick(APP, i), pick(APP, i + 3)];
+  const sc = []; for(const [n, a] of A.entries()) sc.push([await png({ kind: 'phone', k: 'L’APPLI GRATUITE', t: a.titre, sub: a.benefice, img: a.img }, `${b}-${n}.png`), 3.8]);
+  sc.push([await png({ kind: 'outro' }, b + '-z.png'), 3.8]);
+  return { f: video(sc, b + '.mp4'), titre: cut('Suivre ses heures sup gratuitement : ' + A[0].titre.charAt(0).toLowerCase() + A[0].titre.slice(1), 95), hook: A.map(a => a.titre).join(' · '),
+    corps: A.map(a => a.benefice).join(' '), lien: site('') }; }
 
-// ── planning de la semaine ──
-const H = { p: ['09:00', '14:00', '20:30'], ig: '18:30', tt: '19:30', story: '11:00' };
+// ── semaine : 1 vidéo par jour ; cycle de 14 formats (2 semaines) ──
+const CYCLE = ['saviez', 'quiz', 'calcul', 'chiffre', 'appli', 'trio', 'quiz', 'saviez', 'mois', 'chiffre', 'appli', 'quiz', 'accord', 'trio'];
+const H = { instagram: '12:30', facebook: '12:35', youtube: '17:30' };
+const RESEAUX = ['instagram', 'facebook'];   // ajouter 'youtube' ici quand la chaîne sera connectée dans Buffer
+const TAGS = '#heuressupplementaires #droitdutravail #codedutravail #salarie #paie';
+const POSTS = [];
 for(let j = 0; j < NJ; j++){
-  const day = addDays(LUNDI, j), g = week * 7 + j, mNow = +day.slice(5, 7), mT = ((mNow + 1) % 12) + 1, mNext = (mNow % 12) + 1;   // on parle des voyages dans ~2 mois
-  const LD = D.filter(o => o.b.includes(mT) && o.itin.length), dP = pick(LD, g), c1 = pick(CARNETS, g), a1 = pick(APP, g), ph = pick(c1.ph, week);
-  const dir = path.join(OUT, day); fs.mkdirSync(dir, { recursive: true });
-  // Pinterest : 3 épingles, 3 pages différentes
-  POSTS.push({ date: day, heure: H.p[0], reseau: 'pinterest', type: 'epingle', fichiers: [await pinDest(dP, mT, path.join(dir, 'pin-1.jpg'))], lien: site(dP.u), tableau: 'Où partir ? Idées de voyage',
-    titre: `${dP.n} en ${MO[mT - 1]} : météo, budget, itinéraire`, description: `Partir en ${dP.n} en ${MO[mT - 1]} ? ${dP.t[mT - 1]} °C, environ ${dP.e} € par jour sur place, ${dP.d[0]} à ${dP.d[1]} jours conseillés. Meilleure période : ${fmtBest(dP)}. Itinéraire type, formalités et budget sur vezoria.fr — guides de voyage gratuits, sans pub.` });
-  const second = j % 3 === 0 ? { f: await pinMois(mNext, path.join(dir, 'pin-2.jpg')), lien: site('ou-partir-en-' + MOS[mNext - 1]), titre: `Où partir en ${MO[mNext - 1]} ? Les destinations au bon moment`, description: `Les destinations dans leur meilleure période en ${MO[mNext - 1]} : météo, budget par jour et durée idéale. Toutes les idées sur vezoria.fr, gratuit et sans pub.`, tableau: 'Où partir ? Idées de voyage' }
-    : { f: await pinCarnet(c1, ph, path.join(dir, 'pin-2.jpg')), lien: site(c1.u), titre: c1.t, description: `${ph[1]}. Notre carnet de voyage « ${c1.t} » : nos photos, nos adresses et nos conseils, sur vezoria.fr.`, tableau: 'Carnet de voyage & souvenirs' };
-  POSTS.push({ date: day, heure: H.p[1], reseau: 'pinterest', type: 'epingle', fichiers: [second.f], lien: second.lien, tableau: second.tableau, titre: second.titre, description: second.description });
-  POSTS.push({ date: day, heure: H.p[2], reseau: 'pinterest', type: 'epingle', fichiers: [await pinApp(a1, path.join(dir, 'pin-3.jpg'))], lien: a1.lien, tableau: (a1.id === 'valise' || a1.id === 'check') ? 'Checklist valise & astuces voyage' : 'Carnet de voyage et organisation',
-    titre: `${a1.titre} — l’appli de voyage Vezoria`, description: `${a1.benefice} Vezoria, l’appli gratuite et sans pub pour préparer un voyage à plusieurs : programme, budget partagé, réservations, valise, souvenirs. Android, iPhone et ordinateur : vezoria.fr` });
-  // Story Instagram avec sticker lien : publiée « par notification » (Instagram n'accepte pas les liens de story en automatique)
-  POSTS.push({ date: day, heure: H.story, reseau: 'instagram', type: 'story', lien: site(dP.u), fichiers: [await png({ ...V, kind: 'story', k: 'OÙ PARTIR EN ' + MO[mT - 1].toUpperCase(),
-    h1: esc(dP.n) + '<br><em>en ' + MO[mT - 1] + '</em>', sub: `${dP.t[mT - 1]} °C · ≈ ${dP.e} €/jour · ${dP.d[0]}–${dP.d[1]} jours`, chips: dP.itin.slice(0, 4).map(([v]) => v),
-    tap: 'L’itinéraire complet 👇', photo: dP.photo && dP.photo[0] ? rel(dP.photo[0]) : undefined }, path.join(dir, 'story.jpg'))], legende: site(dP.u) });
-  // Instagram et TikTok : 1 publication chacun, en décalé (jamais la même le même jour)
-  const kinds = ['vdest', 'cmois', 'vapp', 'ccarnet', 'vdest', 'ccarnet', 'vapp'];
-  for(const [net, off] of [['instagram', 0], ['tiktok', 2]]){
-    const k = kinds[(j + off) % 7], b = path.join(dir, net);
-    let fichiers, cap, lien = site('');
-    if(k[0] === 'v' && NOVID){ continue; }
-    if(k === 'vdest'){ const o = pick(LD, g + 3 + off), r = await vidDest(o, mT, b + '.mp4', week + j); fichiers = [r.f]; lien = site(o.u);
-      cap = `${o.n} en ${MO[mT - 1]} ✈️ ${o.t[mT - 1]} °C, ≈ ${o.e} €/jour sur place, ${o.d[0]}–${o.d[1]} jours. Meilleure période : ${fmtBest(o)}.\nL’itinéraire type et tout le guide sur vezoria.fr (lien en bio), puis prépare-le à plusieurs dans l’appli Vezoria — gratuite, sans pub, sur Android, iPhone et ordinateur.` + (r.credits ? `\nImages vidéo : ${r.credits}, libres de droits.` : ''); }
-    else if(k === 'vapp'){ const A = [0, 1, 2].map(i => pick(APP, g + i * 2 + off)); fichiers = [await vidApp([...new Map(A.map(a => [a.id, a])).values()], b + '.mp4')];
-      cap = `Préparer un voyage à plusieurs sans 40 messages 🙌 ${A.map(a => a.titre).join(' · ')}.\nVezoria, l’appli de voyage gratuite et sans pub : Android, iPhone et ordinateur → vezoria.fr (lien en bio)`; }
-    else if(k === 'cmois'){ fichiers = await carMois(mT, b); lien = site('ou-partir-en-' + MOS[mT - 1]);
-      cap = `Où partir en ${MO[mT - 1]} ? 5 destinations dans leur meilleure période ☀️ Glisse pour la météo, le budget et la durée 👉\nLes ${D.filter(o => o.b.includes(mT)).length} destinations du mois sur vezoria.fr (lien en bio).`; }
-    else { const c = pick(CARNETS, g + 5 + off); fichiers = await carCarnet(c, b); lien = site(c.u);
-      cap = `${c.t} 📸 Nos photos, sans filtre. Le carnet complet, nos adresses et nos conseils sur vezoria.fr (lien en bio).\nOn a préparé ce voyage à deux avec Vezoria, notre appli de voyage gratuite et sans pub.`; }
-    POSTS.push({ date: day, heure: H[net === 'instagram' ? 'ig' : 'tt'], reseau: net, type: k[0] === 'v' ? 'video' : 'carrousel', fichiers, lien, legende: cap + '\n\n' + (net === 'instagram' ? TAGS.ig : TAGS.tt) });
-  }
-  console.log('✓', day);
+  const day = addDays(LUNDI, j), g = week * 7 + j, dir = path.join(OUT, day); fs.mkdirSync(dir, { recursive: true });
+  const t = CYCLE[g % CYCLE.length], b = path.join(dir, 'video'); THEME = g; SEED = g * 3;
+  const r = t === 'saviez' ? await vSaviez(pick(SAVIEZ, g * 7 + 3), b, g) : t === 'quiz' ? await vQuiz(pick(QUIZ, g * 5 + 1), b, g) : t === 'calcul' ? await vCalcul(g, b)
+    : t === 'mois' ? await vMois(g, b) : t === 'accord' ? await vAccord(g, b) : t === 'chiffre' ? await vChiffre(g, b) : t === 'trio' ? await vTrio(g, b) : await vAppli(g, b);
+  const legende = `${r.hook}\n${r.corps}\n\nTout le détail sur ${SITE} (lien en bio). Appli gratuite pour suivre vos heures sup, sur Android, iPhone et ordinateur.\nInformation générale et indicative : votre convention collective peut prévoir autrement.\n\n${TAGS}`;
+  const descYT = `${r.hook}\n${r.corps}\n\nTout le détail : ${r.lien}\nAppli gratuite (Android, iPhone, ordinateur) : https://${SITE}\nInformation générale et indicative : votre convention collective peut prévoir autrement.\n\n#shorts ${TAGS}`;
+  for(const net of ['instagram', 'facebook', 'youtube'])   // YouTube reste dans textes.txt même s'il n'est pas publié
+    POSTS.push({ date: day, heure: H[net], reseau: net, aPublier: RESEAUX.includes(net), type: 'video', format: t, fichiers: [path.relative(OUT, r.f)], lien: r.lien, titre: r.titre.slice(0, 100), legende: net === 'youtube' ? descYT : legende });
+  console.log('✓', day, t);
 }
 await br.close();
-POSTS.forEach(p => p.fichiers = p.fichiers.map(f => path.relative(OUT, f)));
 fs.writeFileSync(path.join(OUT, 'publications.json'), JSON.stringify({ semaine: LUNDI, fuseau: 'Europe/Paris', publications: POSTS }, null, 1));
-
-// ── semaine.md : le texte de la Release GitHub (un bloc à copier par publication) ──
-const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], RN = { pinterest: 'Pinterest', instagram: 'Instagram', tiktok: 'TikTok' };
-const bloc = t => '```text\n' + String(t).replace(/`{3,}/g, '´´´') + '\n```\n';
-let md = `Semaine du ${LUNDI} — ${POSTS.length} publications.\nTout en bas : « semaine-complete-….zip » contient toute la semaine (images, vidéos et textes.txt), ou le .zip d’un seul jour. Ouvre-le dans Fichiers, enregistre les images/vidéos dans Photos, puis copie les textes ici (bouton copier de chaque bloc).\n`;
-for(const day of [...new Set(POSTS.map(p => p.date))]){
-  const d = new Date(day + 'T12:00:00Z'); md += `\n## ${JOURS[d.getUTCDay()]} ${day.slice(8)}/${day.slice(5, 7)} — fichier ${day}.zip\n`;
-  for(const p of POSTS.filter(x => x.date === day).sort((a, b) => a.heure.localeCompare(b.heure))){
-    md += `\n### ${p.heure} · ${RN[p.reseau]} · ${p.type} · ${p.fichiers.map(f => path.basename(f)).join(', ')}\n`;
-    if(p.type === 'story') md += `Story : ajoute le sticker « Lien » avec ce lien :\n${bloc(p.lien)}`;
-    else if(p.reseau === 'pinterest') md += `Tableau : ${p.tableau}\n\nTitre :\n${bloc(p.titre)}Description :\n${bloc(p.description)}Lien :\n${bloc(p.lien)}`;
-    else md += bloc(p.legende) + `Lien à mettre en bio : ${p.lien}\n`;
-  }
-}
-fs.writeFileSync(path.join(OUT, 'semaine.md'), md);
-// ── textes.txt : tous les textes de la semaine en texte brut (lisible sur iPhone, dans le zip complet) ──
-let tx = `VEZORIA — publications de la semaine du ${LUNDI} (${POSTS.length})\nLes fichiers sont dans le dossier du jour (ex. ${POSTS[0] ? POSTS[0].date : LUNDI}/pin-1.jpg).\n`;
-for(const day of [...new Set(POSTS.map(p => p.date))]){
-  const d = new Date(day + 'T12:00:00Z'); tx += `\n\n==================== ${JOURS[d.getUTCDay()].toUpperCase()} ${day.slice(8)}/${day.slice(5, 7)} — dossier ${day} ====================\n`;
-  for(const p of POSTS.filter(x => x.date === day).sort((a, b) => a.heure.localeCompare(b.heure))){
-    tx += `\n--- ${p.heure} · ${RN[p.reseau]} · ${p.type} · ${p.fichiers.map(f => path.basename(f)).join(', ')}\n`;
-    if(p.type === 'story') tx += `Story : ajoute le sticker « Lien » avec ${p.lien}\n`;
-    else if(p.reseau === 'pinterest') tx += `Tableau : ${p.tableau}\nTitre : ${p.titre}\nDescription : ${p.description}\nLien : ${p.lien}\n`;
-    else tx += `${p.legende}\n(Lien à mettre en bio : ${p.lien})\n`;
-  }
-}
+let tx = `HEURES SUP FRANCE — vidéos de la semaine du ${LUNDI}\nChaque vidéo part sur Instagram et Facebook (YouTube Shorts : texte prêt ci-dessous).\n`;
+for(const day of [...new Set(POSTS.map(p => p.date))]){ const P = POSTS.filter(p => p.date === day);
+  tx += `\n\n==================== ${day} — ${P[0].fichiers[0]} (${P[0].format}) ====================\nTitre YouTube : ${P.find(p => p.reseau === 'youtube').titre}\n\nLégende Instagram / Facebook :\n${P[0].legende}\n\nDescription YouTube :\n${P.find(p => p.reseau === 'youtube').legende}\n`; }
 fs.writeFileSync(path.join(OUT, 'textes.txt'), tx);
 console.log(`${POSTS.length} publications → ${path.relative(REPO, OUT)}/publications.json`);
