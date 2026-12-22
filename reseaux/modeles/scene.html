@@ -36,7 +36,8 @@ h1 em{font-style:italic;font-weight:600;color:#F0E3C0}
 .art{align-self:flex-start;margin-top:30px;background:rgba(247,243,237,.14);border:2px solid rgba(240,227,192,.5);border-radius:18px;padding:12px 24px;font-size:34px;font-weight:600}
 .qa{font-family:C;font-weight:700;font-size:var(--qs,70px);line-height:1.08;margin:30px 0 34px}
 </style></head><body><div id="c"></div><script>
-const S = JSON.parse(decodeURIComponent(location.hash.slice(1))), c = document.getElementById('c');
+// 21/12/2026 : page ouverte sans paramètres (#…) → scène vide au lieu d'une erreur JavaScript (signalée par la veille)
+const S = (() => { try { return JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'); } catch (e) { return {}; } })(), c = document.getElementById('c');
 const TH = ['radial-gradient(circle at 15% 10%,#2b8796 0,transparent 50%),radial-gradient(circle at 90% 95%,#C4A35A55 0,transparent 45%),linear-gradient(165deg,#0E2F37,#16505B 55%,#0E2F37)',
   'radial-gradient(circle at 85% 10%,#3b6fb6 0,transparent 50%),radial-gradient(circle at 10% 95%,#C4A35A44 0,transparent 45%),linear-gradient(165deg,#0d1b33,#1d3a66 55%,#0d1b33)',
   'radial-gradient(circle at 15% 12%,#a33a52 0,transparent 50%),radial-gradient(circle at 90% 92%,#C4A35A55 0,transparent 45%),linear-gradient(165deg,#2e0b16,#5c1a2c 55%,#2e0b16)',
