@@ -136,7 +136,7 @@ async function vAppli(i, b){ const A = [pick(APP, i), pick(APP, i + 3)];
 
 // ── semaine : 1 vidéo par jour ; cycle de 14 formats (2 semaines) ──
 const CYCLE = ['saviez', 'quiz', 'calcul', 'chiffre', 'appli', 'trio', 'quiz', 'saviez', 'mois', 'chiffre', 'appli', 'quiz', 'accord', 'trio'];
-const H = { instagram: '12:30', facebook: '12:35', youtube: '17:30' };
+const H = { instagram: '08:00', facebook: '12:35', youtube: '17:30' };
 const RESEAUX = ['instagram', 'facebook'];   // ajouter 'youtube' ici quand la chaîne sera connectée dans Buffer
 const TAGS = '#heuressupplementaires #droitdutravail #codedutravail #salarie #paie';
 const POSTS = [];
